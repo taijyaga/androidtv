@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Android TV - My Dashboard &amp; NHK番組表</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background: radial-gradient(circle at 15% 10%, #162238 0%, #0b0f17 45%, #06080d 100%);
+      color: #f1f5f9;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Android TV Boot Splash Animation */
+    #boot-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #111827 0%, #05070b 70%);
+      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.85s;
+    }
+    #boot-screen.fade-out {
+      opacity: 0;
+      transform: scale(1.06);
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .boot-glow {
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 9999px;
+      background: conic-gradient(from 0deg, rgba(66,133,244,0.22), rgba(234,67,53,0.18), rgba(251,188,5,0.18), rgba(52,168,83,0.22), rgba(66,133,244,0.22));
+      filter: blur(72px);
+      animation: spinGlow 8s linear infinite, pulseGlow 2.4s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+    @keyframes spinGlow {
+      from { transform: rotate(0deg) scale(0.95); }
+      to { transform: rotate(360deg) scale(1.05); }
+    }
+    @keyframes pulseGlow {
+      from { opacity: 0.55; }
+      to { opacity: 0.95; }
+    }
+    .boot-logo-wrap {
+      opacity: 0;
+      transform: translateY(14px) scale(0.92);
+      animation: bootEnter 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.15s forwards;
+    }
+    @keyframes bootEnter {
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .boot-dot {
+      animation: dotBounce 1.4s ease-in-out infinite;
+    }
+    .boot-dot:nth-child(2) { animation-delay: 0.15s; }
+    .boot-dot:nth-child(3) { animation-delay: 0.3s; }
+    .boot-dot:nth-child(4) { animation-delay: 0.45s; }
+    @keyframes dotBounce {
+      0%, 100% { transform: translateY(0) scale(1); opacity: 0.85; }
+      50% { transform: translateY(-7px) scale(1.15); opacity: 1; }
+    }
+    .boot-wordmark {
+      position: relative;
+      background: linear-gradient(110deg, #e2e8f0 20%, #ffffff 48%, #93c5fd 54%, #e2e8f0 80%);
+      background-size: 220% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: textShimmer 2.2s ease-in-out infinite;
+    }
+    @keyframes textShimmer {
+      0% { background-position: 100% 0; }
+      100% { background-position: -100% 0; }
+    }
+    .boot-progress-bar {
+      width: 0%;
+      animation: bootProgress 2.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s forwards;
+    }
+    @keyframes bootProgress {
+      0% { width: 0%; }
+      65% { width: 78%; }
+      100% { width: 100%; }
+    }
+
+    /* Dashboard reveal */
+    #dashboard-app {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.7s ease-out 0.15s, transform 0.7s ease-out 0.15s;
+    }
+    #dashboard-app.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* TV 10-foot Focus Ring */
+    .tv-focusable {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+    .tv-focusable:focus-visible,
+    .tv-focusable.tv-focused {
+      outline: none;
+      transform: translateY(-3px) scale(1.025);
+      border-color: rgba(96, 165, 250, 0.9);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45), 0 16px 32px -10px rgba(0, 0, 0, 0.7);
+    }
+    .tv-focusable:hover {
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
+    /* Subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.7); }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-500/30 selection:text-white">
+
+  <!-- Android TV Startup Splash Screen -->
+  <div id="boot-screen" role="dialog" aria-label="Android TV 起動画面" tabindex="0">
+    <div class="boot-glow"></div>
+    <div class="boot-logo-wrap relative z-10 flex flex-col items-center text-center px-6">
+      <!-- 4-dot Google/Android TV Accent Mark -->
+      <div class="flex items-center gap-3 mb-7">
+        <span class="boot-dot w-4 h-4 rounded-full bg-[#4285F4] shadow-[0_0_18px_rgba(66,133,244,0.8)]"></span>
+        <span class="boot-dot w-4 h-4 rounded-full bg-[#EA4335] shadow-[0_0_18px_rgba(234,67,53,0.8)]"></span>
+        <span class="boot-dot w-4 h-4 rounded-full bg-[#FBBC05] shadow-[0_0_18px_rgba(251,188,5,0.8)]"></span>
+        <span class="boot-dot w-4 h-4 rounded-full bg-[#34A853] shadow-[0_0_18px_rgba(52,168,83,0.8)]"></span>
+      </div>
+
+      <!-- Wordmark -->
+      <div class="flex items-baseline gap-3 tracking-tight">
+        <span class="boot-wordmark text-4xl sm:text-6xl font-bold tracking-tight lowercase">android</span>
+        <span class="px-3 py-1 rounded-xl bg-white/10 border border-white/15 text-2xl sm:text-4xl font-extrabold text-white tracking-wider shadow-lg">tv</span>
+      </div>
+      <p class="mt-4 text-xs sm:text-sm tracking-[0.28em] uppercase text-slate-400 font-medium">
+        Personal Smart TV Dashboard
+      </p>
+
+      <!-- Progress bar -->
+      <div class="mt-8 w-52 sm:w-64 h-1 rounded-full bg-white/10 overflow-hidden">
+        <div id="boot-progress-bar" class="boot-progress-bar h-full rounded-full bg-gradient-to-r from-blue-500 via-cyan-400 to-emerald-400"></div>
+      </div>
+
+      <button id="btn-skip-boot" type="button" class="mt-8 text-xs text-slate-400 hover:text-white transition-colors px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">
+        クリックまたは Enter でスキップ
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Dashboard -->
+  <div id="dashboard-app" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6">
+
+    <!-- Top Status Bar -->
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-white/10">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-2xl px-3.5 py-2">
+          <div class="flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-[#4285F4]"></span>
+            <span class="w-2 h-2 rounded-full bg-[#EA4335]"></span>
+            <span class="w-2 h-2 rounded-full bg-[#FBBC05]"></span>
+            <span class="w-2 h-2 rounded-full bg-[#34A853]"></span>
+          </div>
+          <span class="text-sm font-bold tracking-wide text-white">MY TV DASHBOARD</span>
+        </div>
+
+        <span id="api-status-badge" class="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="api-status-text">デモ表示中（APIキー未設定）</span>
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3 sm:gap-4">
+        <!-- Weather Pill -->
+        <div id="weather-pill" class="flex items-center gap-2.5 bg-slate-900/70 border border-white/10 rounded-2xl px-3.5 py-2 text-xs sm:text-sm">
+          <i data-lucide="cloud-sun" class="w-4 h-4 text-sky-400"></i>
+          <span id="weather-location" class="text-slate-300 font-medium">東京</span>
+          <span id="weather-temp" class="font-bold text-white">--°C</span>
+          <span id="weather-desc" class="text-slate-400 hidden sm:inline">読み込み中</span>
+        </div>
+
+        <!-- Clock -->
+        <div class="flex items-baseline gap-2.5 bg-slate-900/70 border border-white/10 rounded-2xl px-4 py-2">
+          <span id="clock-time" class="text-xl sm:text-2xl font-extrabold tracking-tight text-white tabular-nums">--:--</span>
+          <span id="clock-date" class="text-xs text-slate-400 font-medium">----/--/--</span>
+        </div>
+
+        <!-- Actions -->
+        <div class="flex items-center gap-2">
+          <button id="btn-replay-boot" type="button" title="起動画面をリプレイ" class="tv-focusable inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200">
+            <i data-lucide="play" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span class="hidden sm:inline">起動画面</span>
+          </button>
+          <button id="btn-open-settings" type="button" class="tv-focusable inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-400/30 text-xs font-semibold text-blue-200">
+            <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            <span>API・地域設定</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Error / Notice Banner (hidden unless needed) -->
+    <div id="api-error-banner" class="hidden rounded-2xl bg-rose-950/50 border border-rose-500/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm text-rose-200">
+      <div class="flex items-center gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-400 shrink-0"></i>
+        <span id="api-error-message">NHK APIの取得に失敗しました。</span>
+      </div>
+      <button id="btn-fallback-demo" type="button" class="px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-xs font-semibold text-white self-start sm:self-auto">
+        デモデータに切り替え
+      </button>
+    </div>
+
+    <!-- Quick Launcher (Android TV Apps Row) -->
+    <section aria-label="クイックランチャー">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+          <i data-lucide="tv" class="w-4 h-4 text-blue-400"></i>
+          アプリ＆ショートカット
+        </h2>
+        <span class="text-[11px] text-slate-500 hidden sm:inline">矢印キー (← → ↑ ↓) ＋ Enter でリモコン操作</span>
+      </div>
+      <div id="app-launcher-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- Main Content Grid: NHK Now On Air + Program Guide + Sidebar -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- Left 8 cols: Now On Air + Program Guide -->
+      <div class="xl:col-span-8 space-y-6">
+
+        <!-- Now On Air Section -->
+        <section aria-label="現在放送中のNHK番組">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
+              NHK 現在放送中 (Now On Air)
+            </h2>
+            <button id="btn-refresh-nhk" type="button" class="tv-focusable inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white px-3 py-1.5 rounded-xl bg-white/5 border border-white/10">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>更新</span>
+            </button>
+          </div>
+          <div id="now-on-air-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <!-- NHK Program Guide (番組表) -->
+        <section aria-label="NHK番組表" class="rounded-3xl bg-slate-900/55 border border-white/10 p-4 sm:p-5 backdrop-blur-md space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <i data-lucide="calendar-clock" class="w-5 h-5 text-cyan-400"></i>
+                NHK 番組表
+                <span id="guide-area-label" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">東京 (130)</span>
+              </h2>
+            </div>
+
+            <!-- Date & Search -->
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="guide-date-select" aria-label="日付を選択" class="tv-focusable bg-slate-950/80 border border-white/15 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-slate-200">
+                <!-- Populated by JS -->
+              </select>
+              <div class="relative flex-1 sm:flex-initial">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="program-search" type="search" placeholder="番組名・キーワード検索..." class="tv-focusable w-full sm:w-52 bg-slate-950/80 border border-white/15 rounded-xl pl-8 pr-3 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-500" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Service / Channel Tabs -->
+          <div id="channel-tabs" class="flex flex-wrap gap-2" role="tablist" aria-label="チャンネル選択">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Genre Filter Chips -->
+          <div id="genre-chips" class="flex flex-wrap gap-1.5">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Program List -->
+          <div id="program-list" class="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Right 4 cols: Watchlist & Quick Memo -->
+      <aside class="xl:col-span-4 space-y-6">
+
+        <!-- Watchlist / Reminders -->
+        <section class="rounded-3xl bg-slate-900/55 border border-white/10 p-4 sm:p-5 backdrop-blur-md space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i data-lucide="bookmark-check" class="w-4 h-4 text-amber-400"></i>
+              視聴予定・お気に入り
+            </h2>
+            <span id="watchlist-count" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-300">0件</span>
+          </div>
+          <div id="watchlist-container" class="space-y-2">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <!-- TV Quick Memo -->
+        <section class="rounded-3xl bg-slate-900/55 border border-white/10 p-4 sm:p-5 backdrop-blur-md space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i data-lucide="sticky-note" class="w-4 h-4 text-emerald-400"></i>
+              リビングメモ
+            </h2>
+            <span id="memo-saved-indicator" class="text-[11px] text-emerald-400 opacity-0 transition-opacity">保存しました</span>
+          </div>
+          <textarea id="quick-memo" rows="5" placeholder="録画予約したい番組や家族への伝言メモ..." class="tv-focusable w-full rounded-2xl bg-slate-950/75 border border-white/10 p-3 text-sm text-slate-200 placeholder:text-slate-500 resize-none"></textarea>
+        </section>
+
+        <!-- NHK API Quick Guide Card -->
+        <section class="rounded-3xl bg-gradient-to-br from-blue-950/50 to-slate-900/70 border border-blue-500/20 p-4 sm:p-5 space-y-2.5 text-xs text-slate-300">
+          <div class="flex items-center gap-2 text-blue-300 font-bold text-sm">
+            <i data-lucide="info" class="w-4 h-4"></i>
+            NHK番組表API 接続について
+          </div>
+          <p class="leading-relaxed text-slate-400">
+            <strong class="text-slate-200">api-portal.nhk.or.jp</strong> で無料発行した32桁のAPIキーを「API・地域設定」に入力すると、リアルタイムのNHK総合・Eテレ・BS・ラジオ番組表を取得できます。
+          </p>
+          <button id="btn-open-settings-card" type="button" class="tv-focusable w-full mt-1 py-2 rounded-xl bg-blue-600/25 hover:bg-blue-600/35 border border-blue-400/30 text-blue-200 font-semibold transition-colors">
+            APIキーを設定する
+          </button>
+        </section>
+
+      </aside>
+    </div>
+  </div>
+
+  <!-- Program Detail Modal -->
+  <div id="program-modal" class="hidden fixed inset-0 z-40 items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modal-program-title">
+    <div class="w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 p-6 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span id="modal-program-service" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/25">NHK総合</span>
+            <span id="modal-program-time" class="text-xs font-medium text-slate-400">19:00 - 19:30</span>
+          </div>
+          <h3 id="modal-program-title" class="text-lg sm:text-xl font-bold text-white leading-snug">番組タイトル</h3>
+        </div>
+        <button id="btn-close-program-modal" type="button" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="modal-program-subtitle" class="text-sm text-slate-300 leading-relaxed"></p>
+      <div id="modal-program-content-wrap" class="rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 text-xs text-slate-300 leading-relaxed space-y-2">
+        <p id="modal-program-content"></p>
+        <p id="modal-program-act" class="text-slate-400"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="btn-toggle-watchlist" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 text-sm font-semibold">
+          <i data-lucide="bookmark" class="w-4 h-4"></i>
+          <span id="btn-toggle-watchlist-text">お気に入りに追加</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-40 items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 p-6 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between">
+        <h3 id="settings-modal-title" class="text-lg font-bold text-white flex items-center gap-2">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5 text-blue-400"></i>
+          NHK番組表API・地域設定
+        </h3>
+        <button id="btn-close-settings" type="button" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="settings-form" class="space-y-4">
+        <div>
+          <label for="input-area-id" class="block text-xs font-semibold text-slate-300 mb-1.5">放送地域 (Area ID)</label>
+          <select id="input-area-id" class="w-full rounded-xl bg-slate-950 border border-white/15 px-3.5 py-2.5 text-sm text-white">
+            <option value="130">130 - 東京</option>
+            <option value="140">140 - 横浜</option>
+            <option value="110">110 - さいたま</option>
+            <option value="120">120 - 千葉</option>
+            <option value="270">270 - 大阪</option>
+            <option value="230">230 - 名古屋</option>
+            <option value="400">400 - 福岡</option>
+            <option value="010">010 - 札幌</option>
+            <option value="040">040 - 仙台</option>
+            <option value="340">340 - 広島</option>
+            <option value="470">470 - 沖縄</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="input-api-key" class="block text-xs font-semibold text-slate-300 mb-1.5">NHK番組表API キー (32文字)</label>
+          <input id="input-api-key" type="password" autocomplete="off" placeholder="例: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" class="w-full rounded-xl bg-slate-950 border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600" />
+          <p class="mt-1.5 text-[11px] text-slate-400">
+            空欄のまま保存するとデモモードで動作します。キーはこのブラウザ内にのみ保存されます。
+          </p>
+        </div>
+
+        <div class="flex items-center justify-between rounded-2xl bg-slate-950/70 border border-white/10 px-3.5 py-2.5">
+          <div>
+            <div class="text-xs font-semibold text-slate-200">デモモードを強制使用</div>
+            <div class="text-[11px] text-slate-400">APIキーがあってもサンプルデータで表示</div>
+          </div>
+          <input id="input-force-demo" type="checkbox" class="w-4 h-4 accent-blue-500 rounded" />
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="btn-cancel-settings" type="button" class="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sm text-slate-300">キャンセル</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold text-white">保存して反映</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-800/95 border border-white/15 text-sm text-white shadow-2xl backdrop-blur-md">
+    <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
+    <span id="toast-message"></span>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ---------- Safe Storage Helpers ----------
+      function loadStorage(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      function saveStorage(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) {
+          // Ignore storage quota or sandbox restriction errors
+        }
+      }
+
+      // ---------- Constants & State ----------
+      const AREA_MAP = {
+        '130': { name: '東京', lat: 35.5613, lon: 139.7160 },
+        '140': { name: '横浜', lat: 35.4437, lon: 139.6380 },
+        '110': { name: 'さいたま', lat: 35.8617, lon: 139.6455 },
+        '120': { name: '千葉', lat: 35.6074, lon: 140.1065 },
+        '270': { name: '大阪', lat: 34.6937, lon: 135.5023 },
+        '230': { name: '名古屋', lat: 35.1815, lon: 136.9066 },
+        '400': { name: '福岡', lat: 33.5902, lon: 130.4017 },
+        '010': { name: '札幌', lat: 43.0618, lon: 141.3545 },
+        '040': { name: '仙台', lat: 38.2682, lon: 140.8694 },
+        '340': { name: '広島', lat: 34.3853, lon: 132.4553 },
+        '470': { name: '沖縄', lat: 26.2124, lon: 127.6809 }
+      };
+
+      const SERVICES = [
+        { id: 'g1', label: 'NHK総合1', short: 'G1', badge: 'bg-blue-500/20 text-blue-300 border-blue-400/30' },
+        { id: 'e1', label: 'NHK Eテレ1', short: 'Eテレ', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30' },
+        { id: 's1', label: 'NHK BS', short: 'BS', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-400/30' },
+        { id: 's5', label: 'BSプレミアム4K', short: 'BS4K', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
+        { id: 'r1', label: 'ラジオ第1', short: 'R1', badge: 'bg-purple-500/20 text-purple-300 border-purple-400/30' },
+        { id: 'all', label: 'すべて', short: 'ALL', badge: 'bg-slate-500/20 text-slate-200 border-slate-400/30' }
+      ];
+
+      const GENRES = [
+        { prefix: 'all', label: 'すべて' },
+        { prefix: '00', label: 'ニュース・報道' },
+        { prefix: '01', label: 'スポーツ' },
+        { prefix: '03', label: 'ドラマ' },
+        { prefix: '04', label: '音楽' },
+        { prefix: '05', label: 'バラエティ' },
+        { prefix: '07', label: 'アニメ' },
+        { prefix: '08', label: 'ドキュメンタリー' }
+      ];
+
+      const LAUNCHER_APPS = [
+        { id: 'youtube', name: 'YouTube', sub: '動画', color: 'from-red-600/30 to-rose-900/40', icon: 'youtube', url: 'https://www.youtube.com/tv' },
+        { id: 'nhkplus', name: 'NHKプラス', sub: '見逃し配信', color: 'from-sky-600/30 to-blue-900/40', icon: 'tv-2', url: 'https://plus.nhk.jp/' },
+        { id: 'tver', name: 'TVer', sub: '民放無料', color: 'from-cyan-600/30 to-teal-900/40', icon: 'clapperboard', url: 'https://tver.jp/' },
+        { id: 'netflix', name: 'Netflix', sub: '映画・ドラマ', color: 'from-rose-700/30 to-neutral-900/60', icon: 'film', url: 'https://www.netflix.com/' },
+        { id: 'prime', name: 'Prime Video', sub: 'プライム', color: 'from-blue-600/30 to-indigo-950/50', icon: 'play-circle', url: 'https://www.amazon.co.jp/primevideo' },
+        { id: 'spotify', name: 'Spotify', sub: '音楽', color: 'from-emerald-600/30 to-green-950/50', icon: 'music', url: 'https://open.spotify.com/' },
+        { id: 'weather', name: '気象情報', sub: '天気予報', color: 'from-amber-500/25 to-orange-950/40', icon: 'cloud-sun', action: 'refreshWeather' },
+        { id: 'settings', name: 'API設定', sub: 'NHK連携', color: 'from-slate-600/30 to-slate-900/60', icon: 'settings', action: 'openSettings' }
+      ];
+
+      const state = {
+        settings: loadStorage('atv_nhk_settings', { area: '130', apiKey: '', forceDemo: false }),
+        selectedService: 'g1',
+        selectedGenre: 'all',
+        selectedDate: formatDateISO(new Date()),
+        searchQuery: '',
+        programsByService: {},
+        nowOnAirByService: {},
+        watchlist: loadStorage('atv_nhk_watchlist', []),
+        memo: loadStorage('atv_nhk_memo', ''),
+        activeModalProgram: null,
+        isLiveMode: false
+      };
+
+      // ---------- Date & Time Formatters ----------
+      function pad2(n) { return String(n).padStart(2, '0'); }
+      function formatDateISO(d) {
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      }
+      function formatHM(isoStr) {
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return '--:--';
+        return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      }
+
+      // ---------- Demo Data Generator (Aligned to Current Time) ----------
+      function buildDemoProgramsForDate(dateStr) {
+        const now = new Date();
+        const baseDay = new Date(dateStr + 'T00:00:00+09:00');
+        const h = now.getHours();
+
+        function makeSlot(serviceId, serviceName, idx, startH, startM, durM, title, subtitle, content, act, genre) {
+          const st = new Date(baseDay);
+          st.setHours(startH, startM, 0, 0);
+          const en = new Date(st.getTime() + durM * 60000);
+          return {
+            id: dateStr.replace(/-/g, '') + serviceId + String(idx).padStart(3, '0'),
+            start_time: st.toISOString(),
+            end_time: en.toISOString(),
+            service: { id: serviceId, name: serviceName },
+            title,
+            subtitle,
+            content,
+            act,
+            genres: [genre]
+          };
+        }
+
+        const curH = Math.max(6, Math.min(22, h));
+        return {
+          g1: [
+            makeSlot('g1', 'ＮＨＫ総合１', 1, 7, 0, 45, 'ＮＨＫニュース おはよう日本', '▽国内外の最新ニュース ▽天気・交通情報', '朝一番のニュースと生活に役立つ気象・経済情報を分かりやすくお届けします。', '首藤奈知子, 三條雅幸', '0000'),
+            makeSlot('g1', 'ＮＨＫ総合１', 2, 12, 0, 20, 'ＮＨＫニュース', '昼の最新ニュースと全国の天気', '正午のニュースと各地の話題をお伝えします。', '糸井羊司', '0000'),
+            makeSlot('g1', 'ＮＨＫ総合１', 3, curH, 0, 45, 'ＮＨＫニュース・特集ピックアップ', '▽きょうの注目トピックを詳しく解説', 'いま起きている社会・科学・暮らしの話題を現場リポートとともに深掘りします。', '高井正智, 副島萌生', '0000'),
+            makeSlot('g1', 'ＮＨＫ総合１', 4, curH, 45, 45, 'クローズアップ現代', 'デジタル時代のテレビと新しい暮らし', '身の回りのテクノロジーが暮らしをどう変えるか、最新事例を取材します。', '桑子真帆', '0800'),
+            makeSlot('g1', 'ＮＨＫ総合１', 5, 19, 0, 30, 'ＮＨＫニュース７', 'きょうの国内外のニュースをコンパクトに', '一日の動きを多角的に伝える夜のニュース番組。', '瀧川剛史', '0000'),
+            makeSlot('g1', 'ＮＨＫ総合１', 6, 20, 0, 45, '大河ドラマ名場面スペシャル', '歴史を動かした名シーンを振り返る', '人気ドラマの名場面と制作の舞台裏を特集します。', '語り：広瀬アリス', '0300'),
+            makeSlot('g1', 'ＮＨＫ総合１', 7, 21, 0, 60, 'ニュースウオッチ９', '深く、速く、きょうの出来事を', '政治・経済・スポーツまで一日の重要ニュースを詳しくお伝えします。', '広内仁, 星麻琴', '0000'),
+            makeSlot('g1', 'ＮＨＫ総合１', 8, 22, 0, 45, 'ドキュメント７２時間', '冬の夜・街角のコインランドリーで', 'ひとつの場所に72時間密着し、訪れる人々の人生を見つめます。', '語り：吹石一恵', '0800')
+          ],
+          e1: [
+            makeSlot('e1', 'ＮＨＫＥテレ１', 1, 8, 0, 25, 'デザインあｎｅｏ', '日常の「デザイン」を楽しく観察', '身の回りのモノや動きに隠れたデザインの工夫を子どもから大人まで楽しめます。', '声：平泉成', '0700'),
+            makeSlot('e1', 'ＮＨＫＥテレ１', 2, curH, 0, 30, 'きょうの料理', '冬に食べたいあったか根菜レシピ', '季節の食材を使った簡単で美味しい家庭料理を紹介します。', '講師：土井善晴', '0502'),
+            makeSlot('e1', 'ＮＨＫＥテレ１', 3, curH, 30, 30, '趣味どきっ！', 'スマートホームで快適生活入門', '暮らしを少し便利にするガジェットや工夫を楽しく学びます。', '案内：南沢奈央', '0800'),
+            makeSlot('e1', 'ＮＨＫＥテレ１', 4, 19, 25, 25, 'アニメ・科学アドベンチャー', '未来都市の秘密を探れ！', '子どもたちが科学の力で謎を解く人気アニメシリーズ。', '声：沢城みゆき', '0700'),
+            makeSlot('e1', 'ＮＨＫＥテレ１', 5, 21, 0, 30, 'クラシックＴＶ', '映画音楽とオーケストラの魅力', '名作映画を彩る音楽の仕組みをピアノ実演とともに解説します。', '清塚信也, 鈴木愛理', '0409')
+          ],
+          s1: [
+            makeSlot('s1', 'ＮＨＫＢＳ', 1, 10, 0, 50, '世界ふれあい街歩き', '北欧・冬の港町を歩く', '現地の目線で街並みや人々との出会いを楽しむ紀行番組。', '語り：中嶋朋子', '0800'),
+            makeSlot('s1', 'ＮＨＫＢＳ', 2, curH, 0, 50, 'ＢＳ世界のドキュメンタリー', '宇宙望遠鏡が捉えた新たな星雲', '最新観測プロジェクトの舞台裏に迫る科学ドキュメンタリー。', '語り：山寺宏一', '0800'),
+            makeSlot('s1', 'ＮＨＫＢＳ', 3, curH, 50, 60, 'スポーツハイライト・ＢＳスペシャル', '週末の注目試合をたっぷり振り返る', 'サッカー・野球・ウィンタースポーツの名場面を解説付きで。', '解説：宮澤ミシェル', '0100'),
+            makeSlot('s1', 'ＮＨＫＢＳ', 4, 21, 0, 90, 'プレミアムシネマ選', '名作映画セレクション', '映画史に残る名作を高画質でお届けします。', '案内：渡邊あゆみ', '0600')
+          ],
+          s5: [
+            makeSlot('s5', 'ＮＨＫ ＢＳプレミアム４Ｋ', 1, curH, 0, 60, '４Ｋ自然紀行・日本の秘境', '冬のアルプス・白銀の稜線', '超高精細4K映像で届ける日本の四季と大自然の記録。', '語り：森田美由紀', '0800'),
+            makeSlot('s5', 'ＮＨＫ ＢＳプレミアム４Ｋ', 2, curH + 1, 0, 60, 'ライブ・４Ｋプレミアムコンサート', '夜のホールに響くジャズ＆ポップス', '臨場感あふれるサウンドで贈るスペシャルライブ。', '出演：東京ジャズ・アンサンブル', '0409')
+          ],
+          r1: [
+            makeSlot('r1', 'ＮＨＫラジオ第1', 1, curH, 0, 55, 'ＮＨＫジャーナル・夕方の話題', 'きょうのニュースと天気・交通情報', '耳で聴く最新ニュースと専門家の解説をお届けします。', '打越裕樹', '0000'),
+            makeSlot('r1', 'ＮＨＫラジオ第1', 2, 21, 5, 50, 'らじらー！サンデー・スペシャル', 'リスナーからのメッセージ紹介＆音楽', '投稿テーマに沿って楽しくおしゃべりする人気ラジオ番組。', 'ゲスト多数', '0502')
+          ]
+        };
+      }
+
+      // ---------- Boot Splash Logic ----------
+      let bootTimer = null;
+      function startBootSequence() {
+        const boot = document.getElementById('boot-screen');
+        const dash = document.getElementById('dashboard-app');
+        const bar = document.getElementById('boot-progress-bar');
+
+        boot.classList.remove('fade-out');
+        dash.classList.remove('visible');
+
+        // Restart progress bar animation
+        bar.style.animation = 'none';
+        void bar.offsetWidth;
+        bar.style.animation = 'bootProgress 2.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s forwards';
+
+        clearTimeout(bootTimer);
+        bootTimer = setTimeout(finishBootSequence, 2550);
+      }
+
+      function finishBootSequence() {
+        clearTimeout(bootTimer);
+        const boot = document.getElementById('boot-screen');
+        const dash = document.getElementById('dashboard-app');
+        boot.classList.add('fade-out');
+        dash.classList.add('visible');
+      }
+
+      // ---------- Toast ----------
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        const txt = document.getElementById('toast-message');
+        txt.textContent = msg;
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.add('hidden');
+          el.classList.remove('flex');
+        }, 3200);
+      }
+
+      // ---------- Live Clock ----------
+      function updateClock() {
+        const now = new Date();
+        const days = ['日', '月', '火', '水', '木', '金', '土'];
+        document.getElementById('clock-time').textContent =
+          pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ':' + pad2(now.getSeconds());
+        document.getElementById('clock-date').textContent =
+          `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日(${days[now.getDay()]})`;
+      }
+
+      // ---------- Weather (Open-Meteo public CORS API + fallback) ----------
+      async function fetchWeather() {
+        const areaInfo = AREA_MAP[state.settings.area] || AREA_MAP['130'];
+        document.getElementById('weather-location').textContent = areaInfo.name;
+        try {
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${areaInfo.lat}&longitude=${areaInfo.lon}&current=temperature_2m,weather_code&timezone=Asia%2FTokyo`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('Weather API error');
+          const data = await res.json();
+          const temp = Math.round(data.current.temperature_2m);
+          const code = data.current.weather_code;
+          const desc = code <= 1 ? '晴れ' : code <= 3 ? 'くもり' : code < 70 ? '雨' : '雪';
+          document.getElementById('weather-temp').textContent = `${temp}°C`;
+          document.getElementById('weather-desc').textContent = desc;
+        } catch (e) {
+          document.getElementById('weather-temp').textContent = '12°C';
+          document.getElementById('weather-desc').textContent = '晴れ';
+        }
+      }
+
+      // ---------- NHK API Fetch & Demo Fallback ----------
+      function setStatusBadge(isLive) {
+        const badge = document.getElementById('api-status-badge');
+        const text = document.getElementById('api-status-text');
+        if (isLive) {
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25';
+          badge.querySelector('span').className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+          text.textContent = 'NHK API 接続中';
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25';
+          badge.querySelector('span').className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+          text.textContent = state.settings.apiKey ? 'デモ表示中（手動切替）' : 'デモ表示中（APIキー未設定）';
+        }
+      }
+
+      function showApiError(msg) {
+        const banner = document.getElementById('api-error-banner');
+        document.getElementById('api-error-message').textContent = msg;
+        banner.classList.remove('hidden');
+      }
+      function hideApiError() {
+        document.getElementById('api-error-banner').classList.add('hidden');
+      }
+
+      async function loadNHKData() {
+        const area = state.settings.area || '130';
+        const areaName = (AREA_MAP[area] && AREA_MAP[area].name) || area;
+        document.getElementById('guide-area-label').textContent = `${areaName} (${area})`;
+
+        const useLive = Boolean(state.settings.apiKey && state.settings.apiKey.trim()) && !state.settings.forceDemo;
+        if (!useLive) {
+          state.isLiveMode = false;
+          setStatusBadge(false);
+          hideApiError();
+          const demo = buildDemoProgramsForDate(state.selectedDate);
+          state.programsByService = demo;
+          state.nowOnAirByService = computeDemoNowOnAir(demo);
+          renderNowOnAir();
+          renderProgramList();
+          return;
+        }
+
+        // Live NHK Program List API v2 & Now On Air API v2
+        const key = encodeURIComponent(state.settings.apiKey.trim());
+        const targetServices = ['g1', 'e1', 's1', 's5', 'r1'];
+        try {
+          hideApiError();
+          const listPromises = targetServices.map(async (srv) => {
+            const url = `https://api.nhk.or.jp/v2/pg/list/${area}/${srv}/${state.selectedDate}.json?key=${key}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status} (${srv})`);
+            const json = await res.json();
+            return [srv, (json.list && json.list[srv]) || []];
+          });
+
+          const nowServices = ['g1', 'e1', 's1', 's5'];
+          const nowPromises = nowServices.map(async (srv) => {
+            const url = `https://api.nhk.or.jp/v2/pg/now/${area}/${srv}.json?key=${key}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`Now API HTTP ${res.status} (${srv})`);
+            const json = await res.json();
+            return [srv, (json.nowonair_list && json.nowonair_list[srv]) || null];
+          });
+
+          const [listResults, nowResults] = await Promise.all([
+            Promise.all(listPromises),
+            Promise.all(nowPromises)
+          ]);
+
+          state.programsByService = Object.fromEntries(listResults);
+          state.nowOnAirByService = Object.fromEntries(nowResults);
+          state.isLiveMode = true;
+          setStatusBadge(true);
+          renderNowOnAir();
+          renderProgramList();
+          showToast('NHK番組表APIから最新データを取得しました');
+        } catch (err) {
+          state.isLiveMode = false;
+          setStatusBadge(false);
+          showApiError(`NHK API取得エラー: ${err.message}（APIキーや制限回数をご確認ください）`);
+          const demo = buildDemoProgramsForDate(state.selectedDate);
+          state.programsByService = demo;
+          state.nowOnAirByService = computeDemoNowOnAir(demo);
+          renderNowOnAir();
+          renderProgramList();
+        }
+      }
+
+      function computeDemoNowOnAir(demo) {
+        const nowMs = Date.now();
+        const result = {};
+        ['g1', 'e1', 's1', 's5'].forEach((srv) => {
+          const list = demo[srv] || [];
+          let idx = list.findIndex((p) => {
+            const s = new Date(p.start_time).getTime();
+            const e = new Date(p.end_time).getTime();
+            return nowMs >= s && nowMs <= e;
+          });
+          if (idx === -1) idx = Math.min(2, Math.max(0, list.length - 1));
+          result[srv] = {
+            previous: list[idx - 1] || null,
+            present: list[idx] || null,
+            following: list[idx + 1] || null
+          };
+        });
+        return result;
+      }
+
+      // ---------- Render Functions ----------
+      function renderLauncher() {
+        const grid = document.getElementById('app-launcher-grid');
+        grid.innerHTML = LAUNCHER_APPS.map((app) => `
+          <button type="button" data-app-id="${app.id}" class="tv-focusable group text-left rounded-2xl bg-gradient-to-br ${app.color} border border-white/10 p-3.5 flex flex-col justify-between min-h-[90px]">
+            <div class="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform">
+              <i data-lucide="${app.icon}" class="w-5 h-5"></i>
+            </div>
+            <div class="mt-2.5">
+              <div class="text-sm font-bold text-white leading-tight">${app.name}</div>
+              <div class="text-[11px] text-slate-300/80">${app.sub}</div>
+            </div>
+          </button>
+        `).join('');
+
+        grid.querySelectorAll('button[data-app-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const app = LAUNCHER_APPS.find((a) => a.id === btn.dataset.appId);
+            if (!app) return;
+            if (app.action === 'openSettings') {
+              openSettingsModal();
+            } else if (app.action === 'refreshWeather') {
+              fetchWeather();
+              showToast('天気情報を更新しました');
+            } else if (app.url) {
+              window.open(app.url, '_blank', 'noopener,noreferrer');
+              showToast(`${app.name} を新しいタブで開きます`);
+            }
+          });
+        });
+      }
+
+      function renderNowOnAir() {
+        const grid = document.getElementById('now-on-air-grid');
+        const nowMs = Date.now();
+        const target = ['g1', 'e1', 's1', 's5'];
+
+        grid.innerHTML = target.map((srvId) => {
+          const srvMeta = SERVICES.find((s) => s.id === srvId);
+          const slot = state.nowOnAirByService[srvId];
+          const present = slot && slot.present;
+          const following = slot && slot.following;
+
+          if (!present) {
+            return `
+              <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-4 text-xs text-slate-400">
+                ${srvMeta ? srvMeta.label : srvId} の放送情報がありません
+              </div>
+            `;
+          }
+
+          const startMs = new Date(present.start_time).getTime();
+          const endMs = new Date(present.end_time).getTime();
+          let pct = 35;
+          if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
+            pct = Math.max(4, Math.min(100, Math.round(((nowMs - startMs) / (endMs - startMs)) * 100)));
+          }
+
+          return `
+            <button type="button" data-now-srv="${srvId}" class="tv-focusable text-left rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${srvMeta ? srvMeta.badge : ''}">
+                  ${srvMeta ? srvMeta.label : srvId}
+                </span>
+                <span class="text-xs font-medium text-slate-400 tabular-nums">
+                  ${formatHM(present.start_time)} - ${formatHM(present.end_time)}
+                </span>
+              </div>
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-white line-clamp-1">${escapeHtml(present.title)}</h3>
+                <p class="text-xs text-slate-400 line-clamp-1 mt-0.5">${escapeHtml(present.subtitle || '番組詳細を見る')}</p>
+              </div>
+              <div class="space-y-1.5">
+                <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div class="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400" style="width: ${pct}%"></div>
+                </div>
+                <div class="text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                  <span class="truncate">次: ${following ? escapeHtml(following.title) : '未定'}</span>
+                  <span class="text-blue-400 shrink-0 font-medium">詳細 ›</span>
+                </div>
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('button[data-now-srv]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const slot = state.nowOnAirByService[btn.dataset.nowSrv];
+            if (slot && slot.present) openProgramModal(slot.present);
+          });
+        });
+      }
+
+      function renderDateSelect() {
+        const sel = document.getElementById('guide-date-select');
+        const days = ['日', '月', '火', '水', '木', '金', '土'];
+        const options = [];
+        for (let i = 0; i < 7; i++) {
+          const d = new Date();
+          d.setDate(d.getDate() + i);
+          const iso = formatDateISO(d);
+          const label = i === 0 ? `今日 (${d.getMonth() + 1}/${d.getDate()} ${days[d.getDay()]})`
+            : i === 1 ? `明日 (${d.getMonth() + 1}/${d.getDate()} ${days[d.getDay()]})`
+            : `${d.getMonth() + 1}/${d.getDate()} (${days[d.getDay()]})`;
+          options.push(`<option value="${iso}" ${iso === state.selectedDate ? 'selected' : ''}>${label}</option>`);
+        }
+        sel.innerHTML = options.join('');
+      }
+
+      function renderChannelTabs() {
+        const wrap = document.getElementById('channel-tabs');
+        wrap.innerHTML = SERVICES.map((srv) => {
+          const active = state.selectedService === srv.id;
+          return `
+            <button type="button" role="tab" aria-selected="${active}" data-srv="${srv.id}"
+              class="tv-focusable px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
+                active
+                  ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-900/40'
+                  : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+              }">
+              ${srv.label}
+            </button>
+          `;
+        }).join('');
+
+        wrap.querySelectorAll('button[data-srv]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.selectedService = btn.dataset.srv;
+            renderChannelTabs();
+            renderProgramList();
+          });
+        });
+      }
+
+      function renderGenreChips() {
+        const wrap = document.getElementById('genre-chips');
+        wrap.innerHTML = GENRES.map((g) => {
+          const active = state.selectedGenre === g.prefix;
+          return `
+            <button type="button" data-genre="${g.prefix}"
+              class="tv-focusable px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                active
+                  ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
+                  : 'bg-slate-950/60 text-slate-400 border-white/10 hover:text-slate-200'
+              }">
+              ${g.label}
+            </button>
+          `;
+        }).join('');
+
+        wrap.querySelectorAll('button[data-genre]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.selectedGenre = btn.dataset.genre;
+            renderGenreChips();
+            renderProgramList();
+          });
+        });
+      }
+
+      function renderProgramList() {
+        const container = document.getElementById('program-list');
+        let items = [];
+        if (state.selectedService === 'all') {
+          Object.values(state.programsByService).forEach((arr) => {
+            if (Array.isArray(arr)) items = items.concat(arr);
+          });
+          items.sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+        } else {
+          items = state.programsByService[state.selectedService] || [];
+        }
+
+        // Filter by genre
+        if (state.selectedGenre !== 'all') {
+          items = items.filter((p) => Array.isArray(p.genres) && p.genres.some((g) => String(g).startsWith(state.selectedGenre)));
+        }
+
+        // Filter by keyword
+        const q = state.searchQuery.trim().toLowerCase();
+        if (q) {
+          items = items.filter((p) =>
+            (p.title || '').toLowerCase().includes(q) ||
+            (p.subtitle || '').toLowerCase().includes(q) ||
+            (p.act || '').toLowerCase().includes(q)
+          );
+        }
+
+        if (items.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-2xl bg-slate-950/50 border border-white/10 p-8 text-center text-sm text-slate-400">
+              条件に一致する番組が見つかりませんでした。
+            </div>
+          `;
+          return;
+        }
+
+        const nowMs = Date.now();
+        container.innerHTML = items.map((p, idx) => {
+          const st = new Date(p.start_time).getTime();
+          const en = new Date(p.end_time).getTime();
+          const isLive = !isNaN(st) && !isNaN(en) && nowMs >= st && nowMs <= en;
+          const srvId = (p.service && p.service.id) || state.selectedService;
+          const srvMeta = SERVICES.find((s) => s.id === srvId);
+          const inWatchlist = state.watchlist.some((w) => w.id === p.id);
+
+          return `
+            <button type="button" data-prog-idx="${idx}"
+              class="tv-focusable w-full text-left rounded-2xl border p-3.5 flex items-center justify-between gap-4 ${
+                isLive
+                  ? 'bg-blue-950/40 border-blue-400/40'
+                  : 'bg-slate-950/60 border-white/10 hover:bg-slate-900/80'
+              }">
+              <div class="flex items-start sm:items-center gap-3.5 min-w-0">
+                <div class="shrink-0 w-16 text-center">
+                  <div class="text-sm font-bold text-white tabular-nums">${formatHM(p.start_time)}</div>
+                  <div class="text-[11px] text-slate-500 tabular-nums">${formatHM(p.end_time)}</div>
+                </div>
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${srvMeta ? srvMeta.badge : 'bg-white/10 text-slate-300 border-white/10'}">
+                      ${srvMeta ? srvMeta.short : srvId}
+                    </span>
+                    ${isLive ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30">放送中</span>' : ''}
+                    ${inWatchlist ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">お気に入り</span>' : ''}
+                  </div>
+                  <div class="text-sm font-bold text-white truncate">${escapeHtml(p.title)}</div>
+                  <div class="text-xs text-slate-400 truncate">${escapeHtml(p.subtitle || '')}</div>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 shrink-0"></i>
+            </button>
+          `;
+        }).join('');
+
+        container.querySelectorAll('button[data-prog-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const p = items[Number(btn.dataset.progIdx)];
+            if (p) openProgramModal(p);
+          });
+        });
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function renderWatchlist() {
+        const container = document.getElementById('watchlist-container');
+        document.getElementById('watchlist-count').textContent = `${state.watchlist.length}件`;
+
+        if (state.watchlist.length === 0) {
+          container.innerHTML = `
+            <p class="text-xs text-slate-400 leading-relaxed py-2">
+              番組表から気になる番組をクリックして「お気に入りに追加」するとここに表示されます。
+            </p>
+          `;
+          return;
+        }
+
+        container.innerHTML = state.watchlist.map((p) => `
+          <div class="rounded-2xl bg-slate-950/65 border border-white/10 p-3 flex items-center justify-between gap-2">
+            <button type="button" data-wl-open="${escapeHtml(p.id)}" class="text-left min-w-0 flex-1">
+              <div class="text-[11px] text-amber-300 font-semibold tabular-nums">${formatHM(p.start_time)} - ${formatHM(p.end_time)} ・ ${(p.service && p.service.name) || ''}</div>
+              <div class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(p.title)}</div>
+            </button>
+            <button type="button" data-wl-del="${escapeHtml(p.id)}" title="削除" class="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `).join('');
+
+        container.querySelectorAll('button[data-wl-open]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const found = state.watchlist.find((w) => w.id === btn.dataset.wlOpen);
+            if (found) openProgramModal(found);
+          });
+        });
+        container.querySelectorAll('button[data-wl-del]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.watchlist = state.watchlist.filter((w) => w.id !== btn.dataset.wlDel);
+            saveStorage('atv_nhk_watchlist', state.watchlist);
+            renderWatchlist();
+            renderProgramList();
+          });
+        });
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      // ---------- Modals ----------
+      function openProgramModal(prog) {
+        state.activeModalProgram = prog;
+        const modal = document.getElementById('program-modal');
+        document.getElementById('modal-program-service').textContent = (prog.service && prog.service.name) || 'NHK';
+        document.getElementById('modal-program-time').textContent = `${formatHM(prog.start_time)} - ${formatHM(prog.end_time)}`;
+        document.getElementById('modal-program-title').textContent = prog.title || '';
+        document.getElementById('modal-program-subtitle').textContent = prog.subtitle || '';
+        document.getElementById('modal-program-content').textContent = prog.content || '詳細な番組概要はありません。';
+        document.getElementById('modal-program-act').textContent = prog.act ? `出演: ${prog.act}` : '';
+
+        updateWatchlistModalBtn();
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function updateWatchlistModalBtn() {
+        if (!state.activeModalProgram) return;
+        const exists = state.watchlist.some((w) => w.id === state.activeModalProgram.id);
+        document.getElementById('btn-toggle-watchlist-text').textContent = exists ? 'お気に入りから削除' : 'お気に入りに追加';
+      }
+
+      function closeProgramModal() {
+        const modal = document.getElementById('program-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        state.activeModalProgram = null;
+      }
+
+      function openSettingsModal() {
+        document.getElementById('input-area-id').value = state.settings.area || '130';
+        document.getElementById('input-api-key').value = state.settings.apiKey || '';
+        document.getElementById('input-force-demo').checked = Boolean(state.settings.forceDemo);
+        const modal = document.getElementById('settings-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeSettingsModal() {
+        const modal = document.getElementById('settings-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // ---------- TV Remote Keyboard Navigation ----------
+      function setupKeyboardNav() {
+        document.addEventListener('keydown', (e) => {
+          const boot = document.getElementById('boot-screen');
+          if (!boot.classList.contains('fade-out')) {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              finishBootSequence();
+            }
+            return;
+          }
+
+          if (e.key === 'Escape') {
+            closeProgramModal();
+            closeSettingsModal();
+            return;
+          }
+
+          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+            const active = document.activeElement;
+            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) {
+              return;
+            }
+            const focusables = Array.from(document.querySelectorAll('#dashboard-app .tv-focusable:not([disabled])'))
+              .filter((el) => el.offsetParent !== null);
+            if (!focusables.length) return;
+            e.preventDefault();
+            const idx = focusables.indexOf(active);
+            if (idx === -1) {
+              focusables[0].focus();
+              return;
+            }
+            const delta = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+            const next = (idx + delta + focusables.length) % focusables.length;
+            focusables[next].focus();
+          }
+        });
+      }
+
+      // ---------- Event Listeners & Init ----------
+      function init() {
+        if (window.lucide) window.lucide.createIcons();
+
+        // Boot controls
+        document.getElementById('btn-skip-boot').addEventListener('click', finishBootSequence);
+        document.getElementById('boot-screen').addEventListener('click', finishBootSequence);
+        document.getElementById('btn-replay-boot').addEventListener('click', startBootSequence);
+
+        // Settings modal controls
+        document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
+        document.getElementById('btn-open-settings-card').addEventListener('click', openSettingsModal);
+        document.getElementById('btn-close-settings').addEventListener('click', closeSettingsModal);
+        document.getElementById('btn-cancel-settings').addEventListener('click', closeSettingsModal);
+        document.getElementById('settings-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          state.settings = {
+            area: document.getElementById('input-area-id').value,
+            apiKey: document.getElementById('input-api-key').value.trim(),
+            forceDemo: document.getElementById('input-force-demo').checked
+          };
+          saveStorage('atv_nhk_settings', state.settings);
+          closeSettingsModal();
+          fetchWeather();
+          loadNHKData();
+          showToast('設定を保存しました');
+        });
+
+        // Program modal controls
+        document.getElementById('btn-close-program-modal').addEventListener('click', closeProgramModal);
+        document.getElementById('btn-toggle-watchlist').addEventListener('click', () => {
+          const p = state.activeModalProgram;
+          if (!p) return;
+          const idx = state.watchlist.findIndex((w) => w.id === p.id);
+          if (idx >= 0) {
+            state.watchlist.splice(idx, 1);
+            showToast('お気に入りから削除しました');
+          } else {
+            state.watchlist.push(p);
+            showToast('お気に入りに追加しました');
+          }
+          saveStorage('atv_nhk_watchlist', state.watchlist);
+          updateWatchlistModalBtn();
+          renderWatchlist();
+          renderProgramList();
+        });
+
+        // Program guide filters
+        document.getElementById('guide-date-select').addEventListener('change', (e) => {
+          state.selectedDate = e.target.value;
+          loadNHKData();
+        });
+        document.getElementById('program-search').addEventListener('input', (e) => {
+          state.searchQuery = e.target.value;
+          renderProgramList();
+        });
+        document.getElementById('btn-refresh-nhk').addEventListener('click', () => {
+          loadNHKData();
+        });
+        document.getElementById('btn-fallback-demo').addEventListener('click', () => {
+          state.settings.forceDemo = true;
+          saveStorage('atv_nhk_settings', state.settings);
+          loadNHKData();
+        });
+
+        // Quick Memo
+        const memoEl = document.getElementById('quick-memo');
+        memoEl.value = state.memo;
+        let memoSavedTimer = null;
+        memoEl.addEventListener('input', () => {
+          state.memo = memoEl.value;
+          saveStorage('atv_nhk_memo', state.memo);
+          const ind = document.getElementById('memo-saved-indicator');
+          ind.style.opacity = '1';
+          clearTimeout(memoSavedTimer);
+          memoSavedTimer = setTimeout(() => { ind.style.opacity = '0'; }, 1400);
+        });
+
+        // Initial render
+        updateClock();
+        setInterval(updateClock, 1000);
+
+        renderLauncher();
+        renderDateSelect();
+        renderChannelTabs();
+        renderGenreChips();
+        renderWatchlist();
+        fetchWeather();
+        loadNHKData();
+        setupKeyboardNav();
+        startBootSequence();
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
